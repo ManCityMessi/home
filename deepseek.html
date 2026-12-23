@@ -94,7 +94,7 @@
     .wrap{padding:0 18px}
     .kpi .v{font-size:23px}
   }
-</style>
+.pager{display:flex;align-items:center;justify-content:center;gap:12px;margin-top:14px;flex-wrap:wrap;font-size:12.5px;color:var(--ink3)}.pager button{font:inherit;font-size:12.5px;color:var(--ink2);background:var(--panel2);border:1px solid var(--line2);border-radius:8px;padding:6px 14px;cursor:pointer}.pager button:hover:not(:disabled){color:var(--ink);border-color:var(--accent)}.pager button:disabled{opacity:.35;cursor:not-allowed}</style>
 <link rel="stylesheet" href="./assets/tech-ui.css?v=20260927160000">
 <script>(function(){try{var t=localStorage.getItem("tech-theme");if(t==="light"||t==="dark")document.documentElement.className="t-"+t;}catch(e){}})();</script>
 </head>
@@ -122,13 +122,13 @@
   </section>
 
   <section class="card">
-    <div class="card-head"><h2>每日使用量</h2><span class="hint">相邻两次记录（各为 00:00）之间的余额差 · 单位：元</span></div>
+    <div class="card-head"><h2>每日使用量</h2><span class="hint" id="hintUse">最近一个月 · 相邻两次记录（各为 00:00）之间的余额差 · 单位：元</span></div>
     <div class="chart" id="chartUse"></div>
   </section>
 
   <section class="card">
     <div class="card-head"><h2>记录明细</h2><span class="hint" id="hintRec"></span></div>
-    <div id="recList"></div>
+    <div id="recList"></div><div id="recPager" class="pager"></div>
   </section>
 
 </main>
@@ -154,6 +154,8 @@
      （GitHub Pages 上云网关有域名白名单，浏览器跨域读写会 403，
       所以发布版改用仓库里的 ./data/deepseek.json 作数据源） */
   var FILE_ROWS = [];
+  var PAGE_SIZE = 30;   /* 最近一个月：约 30 条记录 */
+  var page = 1;
   function rows() {
     var out = [], have = {};
     var d = (window.WB && WB.ready) ? WB.data : {};
@@ -301,6 +303,7 @@
 
   function render() {
     var r = rows();
+    var recent = r.length > PAGE_SIZE ? r.slice(-PAGE_SIZE) : r;
     var last = r.length ? r[r.length - 1] : null;
 
     /* KPI */
@@ -325,57 +328,71 @@
       ? (last.used >= 0 ? "较前一日余额的减少额" : "余额上升（充值）")
       : "需至少两天记录";
 
-    var useds = r.filter(function (x) { return typeof x.used === "number" && x.used >= 0; }).map(function (x) { return x.used; });
+    var useds = recent.filter(function (x) { return typeof x.used === "number" && x.used >= 0; }).map(function (x) { return x.used; });
     var avg = useds.length ? (useds.reduce(function (a, b) { return a + b; }, 0) / useds.length) : null;
     /* 用首末余额差 / 跨度天数 更稳（避免充值日拉偏均值） */
-    if (r.length >= 2) {
-      var d0 = new Date(r[0].date + "T00:00:00"), d1 = new Date(r[r.length - 1].date + "T00:00:00");
+    if (recent.length >= 2) {
+      var d0 = new Date(recent[0].date + "T00:00:00"), d1 = new Date(recent[recent.length - 1].date + "T00:00:00");
       var days = Math.round((d1 - d0) / 86400000);
-      var net = r[0].bal - r[r.length - 1].bal;
+      var net = recent[0].bal - recent[recent.length - 1].bal;
       if (days > 0 && net >= 0) avg = net / days;
       else if (days > 0) avg = null;
     }
     e = document.getElementById("kAvg");
     if (e) e.textContent = (avg !== null && avg > 0) ? fmtY(avg) : "\u2014";
     e = document.getElementById("kAvgSub");
-    if (e) e.textContent = (avg !== null && avg > 0) ? ("基于 " + r.length + " 天记录") : "记录不足";
+    if (e) e.textContent = (avg !== null && avg > 0) ? ("基于最近 " + recent.length + " 条记录") : "记录不足";
 
     e = document.getElementById("kDays");
     if (e) e.textContent = (avg && avg > 0 && last) ? ("约 " + Math.floor(last.bal / avg) + " 天") : "\u2014";
 
     /* 图表 */
     lineChart(document.getElementById("chartBal"),
-      r.map(function (x) { return { d: x.date, v: x.bal }; }), "#4d6bfe", "gBal", fmtAx);
+      recent.map(function (x) { return { d: x.date, v: x.bal }; }), "#4d6bfe", "gBal", fmtAx);
 
     barChart(document.getElementById("chartUse"),
-      r.filter(function (x) { return typeof x.used === "number"; }).map(function (x) { return { d: x.date, v: x.used }; }));
+      recent.filter(function (x) { return typeof x.used === "number"; }).map(function (x) { return { d: x.date, v: x.used }; }));
 
     /* 明细 */
     var list = document.getElementById("recList");
+    var pager = document.getElementById("recPager");
     if (list) {
       if (!r.length) {
         list.innerHTML = '<div class="empty">暂无记录。定时任务每天 00:00 写入一次，明天开始出现数据。</div>';
+        if (pager) pager.innerHTML = '';
       } else {
+        var totalPages = Math.max(1, Math.ceil(r.length / PAGE_SIZE));
+        if (page > totalPages) page = totalPages;
+        if (page < 1) page = 1;
+        var end = r.length - (page - 1) * PAGE_SIZE;
+        var start = Math.max(0, end - PAGE_SIZE);
         var html = '<div class="list"><div class="row hd"><span class="d">日期</span><span>b/额度</span><span>当日使用</span></div>';
-        for (var i = r.length - 1; i >= 0; i--) {
+        for (var i = end - 1; i >= start; i--) {
           var x = r[i];
           var u = (typeof x.used === "number")
             ? (x.used > 0 ? '<span class="u used">' + fmtY(x.used) + '</span>'
               : (x.used < 0 ? '<span class="u recharge">充值 ' + fmtY(-x.used) + '</span>'
-                : '<span class="u na">¥0.00</span>'))
+                : '<span class="u na">\u00A50.00</span>'))
             : '<span class="u na">\u2014</span>';
           html += '<div class="row"><span class="d">' + esc(x.date) + '</span>' +
             '<span class="b">' + fmtY(x.bal) + '</span>' + u + '</div>';
         }
         html += '</div>';
         list.innerHTML = html;
+        if (pager) {
+          pager.innerHTML = '<button type="button" onclick="__dsPageGo(-1)"' + (page <= 1 ? ' disabled' : '') + '>\u2039 上一页</button>' +
+            '<span>第 ' + page + ' / ' + totalPages + ' 页 · 每页 ' + PAGE_SIZE + ' 条（共 ' + r.length + ' 条）</span>' +
+            '<button type="button" onclick="__dsPageGo(1)"' + (page >= totalPages ? ' disabled' : '') + '>下一页 \u203A</button>';
+        }
       }
     }
     e = document.getElementById("hintRec");
     if (e) e.textContent = r.length ? (r.length + " 条记录 · 每日 00:00 自动写入") : "";
     e = document.getElementById("hintBal");
-    if (e) e.textContent = r.length ? ("有记录以来 · 共 " + r.length + " 天") : "有记录以来";
+    if (e) e.textContent = recent.length ? ("最近一个月 · 共 " + recent.length + " 条") : "有记录以来";
   }
+
+  window.__dsPageGo = function (delta) { page = page + delta; render(); };
 
   function refresh() {
     var cloudOk = !!(window.WB && WB.ready && !WB.error);
