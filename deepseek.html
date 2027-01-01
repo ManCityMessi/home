@@ -73,18 +73,20 @@
   .chart svg{display:block;width:100%;height:auto}
 
   .list{margin-top:12px;border-top:1px solid var(--line)}
-  .row{display:flex;align-items:center;justify-content:space-between;gap:14px;
-    padding:11px 2px;border-bottom:1px solid var(--line);font-size:13.5px}
-  .row .d{color:var(--ink2);font-variant-numeric:tabular-nums}
-  .row .b{font-weight:650;font-variant-numeric:tabular-nums}
-  .row .u{font-weight:650;font-variant-numeric:tabular-nums}
+  .row{display:grid;grid-template-columns:104px minmax(0,1fr) 216px;align-items:start;column-gap:14px;
+    padding:11px 2px;border-bottom:1px solid var(--line);font-size:13.5px;line-height:1.55}
+  .row .d{color:var(--ink2);font-variant-numeric:tabular-nums;line-height:22px}
+  .row .b{font-weight:650;font-variant-numeric:tabular-nums;line-height:22px}
+  .row .u{font-weight:650;font-variant-numeric:tabular-nums;line-height:22px}
+  .row>.u{justify-self:end}
   .row .u.used{color:var(--amber)}
   .row .u.recharge{color:var(--down)}
-  .row .uw{display:flex;flex-direction:column;align-items:flex-end;gap:2px;text-align:right}
+  .row .uw{grid-column:3;justify-self:end;max-width:100%;display:flex;flex-direction:column;align-items:flex-end;gap:1px;text-align:right}
   .row .unote{font-style:normal;font-size:11px;color:var(--ink3);white-space:normal;line-height:1.5}
   .row .unote b{font-weight:650;color:var(--down)}
   .row .u.na{color:var(--ink3)}
-  .row.hd{font-size:11.5px;letter-spacing:.12em;font-weight:700;color:var(--ink3);border-bottom:1px solid var(--line2)}
+  .row.hd{font-size:11.5px;letter-spacing:.12em;font-weight:700;color:var(--ink3);border-bottom:1px solid var(--line2);line-height:18px}
+  .row.hd span:last-child{text-align:right}
   .empty{padding:36px 0;text-align:center;color:var(--ink3);font-size:13.5px}
 
   footer{border-top:1px solid var(--line);padding:26px 0 40px;
@@ -96,6 +98,8 @@
     header{padding:22px 0 4px}
     .wrap{padding:0 18px}
     .kpi .v{font-size:23px}
+    .row{grid-template-columns:86px minmax(0,1fr) 136px;column-gap:8px;font-size:13px}
+    .row .unote{font-size:10.5px}
   }
 .pager{display:flex;align-items:center;justify-content:center;gap:12px;margin-top:14px;flex-wrap:wrap;font-size:12.5px;color:var(--ink3)}.pager button{font:inherit;font-size:12.5px;color:var(--ink2);background:var(--panel2);border:1px solid var(--line2);border-radius:8px;padding:6px 14px;cursor:pointer}.pager button:hover:not(:disabled){color:var(--ink);border-color:var(--accent)}.pager button:disabled{opacity:.35;cursor:not-allowed}</style>
 <link rel="stylesheet" href="./assets/tech-ui.css?v=20260927160000">
@@ -398,7 +402,7 @@
         if (page < 1) page = 1;
         var end = r.length - (page - 1) * PAGE_SIZE;
         var start = Math.max(0, end - PAGE_SIZE);
-        var html = '<div class="list"><div class="row hd"><span class="d">日期</span><span>b/额度</span><span>区间消耗</span></div>';
+        var html = '<div class="list"><div class="row hd"><span class="d">日期</span><span>余额</span><span>区间消耗</span></div>';
         for (var i = end - 1; i >= start; i--) {
           var x = r[i];
           var u;
@@ -473,7 +477,7 @@
 
 
 <!-- VER-BLOCK -->
-<script>var PAGE_VER="20270101123000";</script>
+<script>var PAGE_VER="20270101130000";</script>
 <script>
 /* 版本自检 + 地址栏净化：
    1) 主页加载后立即把地址栏规范为站点根地址 /（根地址是跳转壳，刷新永远安全）；
