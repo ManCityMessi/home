@@ -80,6 +80,9 @@
   .row .u{font-weight:650;font-variant-numeric:tabular-nums}
   .row .u.used{color:var(--amber)}
   .row .u.recharge{color:var(--down)}
+  .row .uw{display:flex;flex-direction:column;align-items:flex-end;gap:2px;text-align:right}
+  .row .unote{font-style:normal;font-size:11px;color:var(--ink3);white-space:normal;line-height:1.5}
+  .row .unote b{font-weight:650;color:var(--down)}
   .row .u.na{color:var(--ink3)}
   .row.hd{font-size:11.5px;letter-spacing:.12em;font-weight:700;color:var(--ink3);border-bottom:1px solid var(--line2)}
   .empty{padding:36px 0;text-align:center;color:var(--ink3);font-size:13.5px}
@@ -122,7 +125,7 @@
   </section>
 
   <section class="card">
-    <div class="card-head"><h2>每日使用量</h2><span class="hint" id="hintUse">最近一个月 · 相邻两次记录（各为 00:00）之间的余额差 · 单位：元</span></div>
+    <div class="card-head"><h2>每日使用量</h2><span class="hint" id="hintUse">最近一个月 · 每段间隔的实际消耗 ÷ 间隔天数（已剔除充值；蓝点 = 期间有充值，按整百向上估算）· 单位：元/天</span></div>
     <div class="chart" id="chartUse"></div>
   </section>
 
@@ -173,9 +176,23 @@
       have[r.date] = 1;
     });
     out.sort(function (a, b) { return a.date < b.date ? -1 : (a.date > b.date ? 1 : 0); });
-    /* 相邻两天的余额差 = 期间使用额（负数表示充值） */
+    /* 相邻两次记录之间：余额下降 = 消耗；余额上升 = 期间有充值。
+       充值额按「余额回升额向上取整到百元」推断（通常一次性充 500 元），
+       区间消耗 = 前余额 + 充值额 − 后余额；rate = 区间消耗 ÷ 实际间隔天数。 */
     for (var i = 1; i < out.length; i++) {
-      out[i].used = +(out[i - 1].bal - out[i].bal).toFixed(2);
+      var prev = out[i - 1], cur = out[i];
+      var t0 = Date.parse(prev.ts || (prev.date + "T00:00:00+08:00"));
+      var t1 = Date.parse(cur.ts || (cur.date + "T00:00:00+08:00"));
+      var gap = (t1 - t0) / 86400000;
+      if (!(gap > 0)) gap = 1;
+      var delta = +(prev.bal - cur.bal).toFixed(2);
+      var recharge = 0;
+      if (delta < 0) recharge = Math.max(100, Math.ceil((cur.bal - prev.bal - 1e-9) / 100) * 100);
+      cur.gap = gap;
+      cur.delta = delta;
+      cur.recharge = recharge;
+      cur.used = +(delta + recharge).toFixed(2);
+      cur.rate = cur.gap > 0 ? cur.used / cur.gap : 0;
     }
     return out;
   }
@@ -183,6 +200,9 @@
   function fmtY(v) {
     if (v === null || v === undefined || isNaN(v)) return "\u2014";
     return "\u00A5" + v.toFixed(2);
+  }
+  function fmtAmt(v) {
+    return "\u00A5" + (Math.abs(v - Math.round(v)) < 0.005 ? String(Math.round(v)) : v.toFixed(2));
   }
   function fmtAx(v) {
     var a = Math.abs(v);
@@ -296,6 +316,9 @@
         out += '<text x="' + cx.toFixed(1) + '" y="' + (H - 12) + '" text-anchor="middle" font-size="11" fill="#66748d">' +
           fmtDay(p.d) + '</text>';
       }
+      if (p.recharge) {
+        out += '<circle cx="' + cx.toFixed(1) + '" cy="' + (H - 3) + '" r="2.4" fill="#5b8cff"/>';
+      }
     });
 
     el.innerHTML = '<svg viewBox="0 0 ' + W + ' ' + H + '" xmlns="http://www.w3.org/2000/svg">' + out + '</svg>';
@@ -319,29 +342,37 @@
     e = document.getElementById("kUsed");
     if (e) {
       if (last && typeof last.used === "number") {
-        e.textContent = (last.used >= 0 ? fmtY(last.used) : "\u2212" + fmtY(-last.used));
+        e.textContent = fmtY(last.used);
         e.className = "v " + (last.used >= 0 ? "warm" : "ok");
       } else { e.textContent = "\u2014"; e.className = "v"; }
     }
     e = document.getElementById("kUsedSub");
-    if (e) e.textContent = (last && typeof last.used === "number")
-      ? (last.used >= 0 ? "较前一日余额的减少额" : "余额上升（充值）")
-      : "需至少两天记录";
-
-    var useds = recent.filter(function (x) { return typeof x.used === "number" && x.used >= 0; }).map(function (x) { return x.used; });
-    var avg = useds.length ? (useds.reduce(function (a, b) { return a + b; }, 0) / useds.length) : null;
-    /* 用首末余额差 / 跨度天数 更稳（避免充值日拉偏均值） */
-    if (recent.length >= 2) {
-      var d0 = new Date(recent[0].date + "T00:00:00"), d1 = new Date(recent[recent.length - 1].date + "T00:00:00");
-      var days = Math.round((d1 - d0) / 86400000);
-      var net = recent[0].bal - recent[recent.length - 1].bal;
-      if (days > 0 && net >= 0) avg = net / days;
-      else if (days > 0) avg = null;
+    if (e) {
+      if (last && typeof last.used === "number") {
+        var hrs = Math.round(last.gap * 24 * 10) / 10;
+        var l1 = "较上次记录的实际消耗<br>间隔 " + hrs + " 小时";
+        if (last.recharge > 0) l1 += "<br>已剔除充值 " + fmtAmt(last.recharge);
+        e.innerHTML = l1;
+      } else e.textContent = "需至少两天记录";
     }
+
+    /* 日均消耗 = 区间实际消耗之和 ÷ 实际间隔天数之和（充值已从余额差中剔除） */
+    var usedSum = 0, daySum = 0, rechargeSum = 0;
+    for (var si = 1; si < recent.length; si++) {
+      usedSum += recent[si].used || 0;
+      daySum += recent[si].gap || 0;
+      rechargeSum += recent[si].recharge || 0;
+    }
+    var avg = (recent.length >= 2 && daySum > 0 && usedSum >= 0) ? usedSum / daySum : null;
     e = document.getElementById("kAvg");
     if (e) e.textContent = (avg !== null && avg > 0) ? fmtY(avg) : "\u2014";
     e = document.getElementById("kAvgSub");
-    if (e) e.textContent = (avg !== null && avg > 0) ? ("基于最近 " + recent.length + " 条记录") : "记录不足";
+    if (e) {
+      if (avg !== null && avg > 0) {
+        e.innerHTML = "最近 " + recent.length + " 条记录 · " + (Math.round(daySum * 10) / 10) + " 天" +
+          (rechargeSum > 0 ? "<br>已剔除充值 " + fmtAmt(rechargeSum) : "");
+      } else e.textContent = "记录不足";
+    }
 
     e = document.getElementById("kDays");
     if (e) e.textContent = (avg && avg > 0 && last) ? ("约 " + Math.floor(last.bal / avg) + " 天") : "\u2014";
@@ -350,8 +381,9 @@
     lineChart(document.getElementById("chartBal"),
       recent.map(function (x) { return { d: x.date, v: x.bal }; }), "#4d6bfe", "gBal", fmtAx);
 
+    /* 柱状图展示「元/天」：每段间隔的实际消耗 ÷ 间隔天数，充值区间同样还原为真实消耗率 */
     barChart(document.getElementById("chartUse"),
-      recent.filter(function (x) { return typeof x.used === "number"; }).map(function (x) { return { d: x.date, v: x.used }; }));
+      recent.filter(function (x) { return typeof x.used === "number"; }).map(function (x) { return { d: x.date, v: +x.rate.toFixed(2), recharge: x.recharge > 0 }; }));
 
     /* 明细 */
     var list = document.getElementById("recList");
@@ -366,14 +398,20 @@
         if (page < 1) page = 1;
         var end = r.length - (page - 1) * PAGE_SIZE;
         var start = Math.max(0, end - PAGE_SIZE);
-        var html = '<div class="list"><div class="row hd"><span class="d">日期</span><span>b/额度</span><span>当日使用</span></div>';
+        var html = '<div class="list"><div class="row hd"><span class="d">日期</span><span>b/额度</span><span>区间消耗</span></div>';
         for (var i = end - 1; i >= start; i--) {
           var x = r[i];
-          var u = (typeof x.used === "number")
-            ? (x.used > 0 ? '<span class="u used">' + fmtY(x.used) + '</span>'
-              : (x.used < 0 ? '<span class="u recharge">充值 ' + fmtY(-x.used) + '</span>'
-                : '<span class="u na">\u00A50.00</span>'))
-            : '<span class="u na">\u2014</span>';
+          var u;
+          if (typeof x.used === "number") {
+            var notes = [];
+            if (x.recharge > 0) notes.push('<b>充值 +' + fmtAmt(x.recharge) + '</b>');
+            if (x.gap > 1.25 || x.gap < 0.75) notes.push('间隔 ' + (Math.round(x.gap * 10) / 10) + ' 天');
+            if (notes.length) notes.push('日均 ' + fmtY(x.rate));
+            u = '<span class="uw"><span class="u used">' + fmtY(x.used) + '</span>' +
+              (notes.length ? '<em class="unote">' + notes.join(' · ') + '</em>' : '') + '</span>';
+          } else {
+            u = '<span class="u na">\u2014</span>';
+          }
           html += '<div class="row"><span class="d">' + esc(x.date) + '</span>' +
             '<span class="b">' + fmtY(x.bal) + '</span>' + u + '</div>';
         }
@@ -435,7 +473,7 @@
 
 
 <!-- VER-BLOCK -->
-<script>var PAGE_VER="20260927160000";</script>
+<script>var PAGE_VER="20270101123000";</script>
 <script>
 /* 版本自检 + 地址栏净化：
    1) 主页加载后立即把地址栏规范为站点根地址 /（根地址是跳转壳，刷新永远安全）；
